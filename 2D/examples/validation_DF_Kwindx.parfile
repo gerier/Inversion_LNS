@@ -10,6 +10,7 @@ method = 2
 # Kernel computation: True=by small perturbations, False=by adjoint
 validation = .true.
 # Desired kernel
+# 1: pressure, 2: density, 3: horizontal wind
 which_kernel = 3
 
 # --------------- MPI decomposition ---------------
@@ -39,10 +40,10 @@ f0 = 0.2
 type_source = 2
 # Wavefront (if type_source == 1): 1=x direction, 2=y direction
 wavefront = 2
-xsource   = 4000.0
-ysource   = 6000.0
+xsource   = 4000.0 # m
+ysource   = 6000.0 # m
 # SSF_Sigma ~ 1 wavelength (if type_source == 3)
-SSF_Sigma = 500.0
+SSF_Sigma =  500.0 # m
 
 # --------------- Observations ---------------
 # Type of observation for the kernel:
@@ -64,9 +65,19 @@ NREC_PER_SET = 1
 # One line per set (NREC_SET lines)
 REC_SET_INFO_1 = 13000.0  6000.0  13000.0  6000.0
 # Receiver cross-correlation window: start_time  duration (NREC lines)
+# start_time is the elapsed time since the beginning of simulation. 
+# Simulation starts at time t=-1.2/f0 s before explosion.
 REC_wr_1 = 43.325  9.05
 
 # --------------- Atmospheric model ---------------
+# If method = 1, the code use the model called "true".
+# If method = 2, the prior model is required. 
+#                the "true" mode is not required if observations are given.
+# If method = 3, the inversion start by the "prior" model 
+#                and tries to find the "true" model
+# Models can be provided either via a file or directly as a value with perturbations
+
+# -------------- Atmospheric model from file ---------------
 atmospheric_model_file     = .false.
 atmospheric_file_name_true  = ./atmospheric_model_Hukkakero_grav.dat
 atmospheric_file_name_prior = ./atmospheric_model_Hukkakero.dat
@@ -94,6 +105,8 @@ NPERTURB_MODEL = 1
 PERTURB_1 = 1  -10000.0  -10000.0  61000.0  61000.0  1.0  1.05
 
 # --------------- Wind perturbation ---------------
+# Add a perturbation to the horizontal wind profile such as:
+# wx(z) = wx(z) + max_wind_factor * exp(- 0.5 * (z - mean_gauss_wind)**2 / sigma2_gauss_wind ) 
 add_windperturb_profile = .false.
 ymin_wind         = 8000     # m
 ymax_wind         = 28000    # m
@@ -134,6 +147,7 @@ type_regul_term = 0
 regul_weight    = 0.0000010
 
 # Smoothing after model update: 1=mean, 2=Gaussian, 3=median
+# Not yet implemented (only need to modify the "update" function in inversion.f90)
 type_smoothing = 3
 
 # Optimization loop control
