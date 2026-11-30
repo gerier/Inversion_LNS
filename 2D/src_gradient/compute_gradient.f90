@@ -16,7 +16,7 @@ subroutine compute_gradient()
 !==============================================================================
   use mpi
   use parameters, only: p0_prior, rho0_prior, windx_prior, windy_prior, K, which_kernel,  &
-                        NSTEP, NX_LOCAL, NY_LOCAL, NX, NSTEP, DELTAX, DELTAY, observation, &
+                        NSTEP, NX_LOCAL, NY_LOCAL, NX, NSTEP, observation, &
                         save_sismos, sispressure, sispressure_true, &
                         TINYVAL, ZERO,&
                         NPOINTS_PML, &
@@ -94,7 +94,9 @@ subroutine compute_gradient()
       p0_perturb(:,:) = p0_prior(:,:)
       
       if (observation == 0) then
-        p0_perturb(i,j) = p0_prior(i,j) + delta
+        if (i_rank == (iglob-1)/NX_LOCAL .and. j_rank == (jglob-1)/NY_LOCAL) then
+          p0_perturb(i,j) = p0_prior(i,j) + delta
+        endif
         norm_frechet_deriv = 1.0d0
       else 
         norm_frechet_deriv = 1.0d0   
@@ -114,7 +116,9 @@ subroutine compute_gradient()
       rho0_perturb(:,:) = rho0_prior(:,:) 
   
       if (observation == 0) then
-        rho0_perturb(i,j) = rho0_prior(i,j) + delta
+        if (i_rank == (iglob-1)/NX_LOCAL .and. j_rank == (jglob-1)/NY_LOCAL) then
+          rho0_perturb(i,j) = rho0_prior(i,j) + delta
+        endif
         norm_frechet_deriv = 1.0d0
       else 
         norm_frechet_deriv = 1.0d0  
@@ -133,7 +137,9 @@ subroutine compute_gradient()
       windx_perturb(:,:) = windx_prior(:,:)
 
       if (observation == 0) then
-         windx_perturb(i,j) = windx_prior(i,j) + delta
+         if (i_rank == (iglob-1)/NX_LOCAL .and. j_rank == (jglob-1)/NY_LOCAL) then
+           windx_perturb(i,j) = windx_prior(i,j) + delta
+         endif
          norm_frechet_deriv = 1.0d0
       else 
         norm_frechet_deriv = 1.0d0
@@ -168,6 +174,7 @@ subroutine compute_gradient()
     call send_receive_corners(windx_perturb) 
     call send_receive_corners(windy_perturb)
     call send_receive_corners(rho0_perturb)
+    call send_receive_corners(p0_perturb)
  
  
 
@@ -214,9 +221,6 @@ subroutine compute_gradient()
   enddo
  enddo
     
- ! Multiply K by ΔxΔy to account for the control volume (cell area in 2D) in the discrete formulation.
- K(:,:) = DELTAX * DELTAY * K(:,:)
-    
  ! Save the final finite-difference kernel.
  write(file_name, "('./OUTPUT/Kernel_true_',i6.6,'.txt')") rank
  open(unit=12, file=file_name, action="write")
@@ -257,21 +261,26 @@ subroutine compute_objective_function_fullwaveform(fm, signal1, signal2)
                         NREC, ix_rec, iy_rec, &
                         normsq_pressure_true_per_rec, &
                         code, i_rank, j_rank, &
-                        DELTAT, DELTAX, DELTAY, TINYVAL
+                        DELTAT, TINYVAL
   implicit none
 
   integer :: irec
   double precision, intent(out) :: fm
   double precision, dimension(NSTEP,NREC), intent(in) :: signal1, signal2
   double precision, dimension(NREC) :: fm_local_per_rec
+  double precision, dimension(NSTEP) :: coef_damping, w
 
   fm = 0.d0
   fm_local_per_rec(:) = 0.0d0
+  ! Same end-of-trace taper as in the adjoint source (prepare_adjoint_source).
+  call compute_coef_damping(coef_damping)
    do irec=1,nrec
-     if (i_rank == (ix_rec(irec))/NX_LOCAL .and. j_rank == (iy_rec(irec))/NY_LOCAL) then
+     if (i_rank == (ix_rec(irec)-1)/NX_LOCAL .and. j_rank == (iy_rec(irec)-1)/NY_LOCAL) then
        ! Avoid numerical instability for receivers with negligible signal energy.
        if ( normsq_pressure_true_per_rec(irec) > TINYVAL) then
-   	fm_local_per_rec(irec) = sum((signal1(:,irec) - signal2(:,irec))**2) &
+        ! Same time window as in the adjoint source (prepare_adjoint_source).
+        call compute_window_waveform(irec, w)
+   	fm_local_per_rec(irec) = sum(coef_damping(:) * w(:) * (signal1(:,irec) - signal2(:,irec))**2) &
                     / normsq_pressure_true_per_rec(irec) 
        endif
      endif
@@ -281,7 +290,7 @@ subroutine compute_objective_function_fullwaveform(fm, signal1, signal2)
  ! Sum the local receiver contributions over all MPI processes.
  call MPI_ALLREDUCE(sum(fm_local_per_rec), fm, 1, MPI_DOUBLE_PRECISION, MPI_SUM,  MPI_COMM_WORLD, code)
 
-     fm = fm * 0.5d0 * DELTAT * DELTAX * DELTAY 
+     fm = fm * 0.5d0 * DELTAT
      
 endsubroutine compute_objective_function_fullwaveform
 
@@ -339,7 +348,7 @@ subroutine compute_objective_function_arrivaltime(fm, signal1, signal2)
      wr(it + i_tmin + i_delta_tmin) = 0.5 + 0.5 * cos(PI*it*DELTAT/t0)
    enddo
    
-   if (i_rank == (ix_rec(irec))/NX_LOCAL .and. j_rank == (iy_rec(irec))/NY_LOCAL) then
+   if (i_rank == (ix_rec(irec)-1)/NX_LOCAL .and. j_rank == (iy_rec(irec)-1)/NY_LOCAL) then
        ! Window for the cross-correlation
        ! TODO add the cos taper  
        i_tmin = REC_wr(irec,1) / DELTAT

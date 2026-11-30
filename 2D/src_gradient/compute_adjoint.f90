@@ -390,6 +390,66 @@ endsubroutine compute_adjoint
 
 
 
+subroutine compute_coef_damping(coef_damping)
+!==============================================================================
+! Cosine taper applied over the last t0 seconds of the traces.
+!
+! It is used in the adjoint source (so that the adjoint simulation, run
+! backward in time, starts smoothly) and must therefore also weight the
+! full-waveform objective function, J = 1/2 sum_r int coef_damping (p - p_obs)^2 dt / N_r,
+! for the adjoint gradient to be the gradient of J.
+!==============================================================================
+use parameters, only : NSTEP, t0, DELTAT, PI
+implicit none
+double precision, dimension(NSTEP), intent(out) :: coef_damping
+integer :: it_step
+
+  coef_damping(:) = 1.0d0
+  do it_step=1,NSTEP
+    if (it_step*DELTAT < t0) then
+      coef_damping(NSTEP-it_step+1) = 0.5 - 0.5 * cos(2*PI*it_step*DELTAT/(2*t0))
+    endif
+  enddo
+
+endsubroutine compute_coef_damping
+
+
+
+subroutine compute_window_waveform(irec, w)
+!==============================================================================
+! Time window of receiver irec for the full-waveform misfit.
+!
+! If window_waveform == 1, w is equal to one inside [REC_wr(irec,1),
+! REC_wr(irec,1) + REC_wr(irec,2)] with half-Hann tapers of length t0 at both
+! ends; otherwise w = 1. The same window must be used in the adjoint source
+! and in the objective function, J = 1/2 sum_r int coef_damping w (p - p_obs)^2 dt / N_r.
+!==============================================================================
+use parameters, only : NSTEP, t0, DELTAT, PI, window_waveform, REC_wr
+implicit none
+integer, intent(in) :: irec
+double precision, dimension(NSTEP), intent(out) :: w
+integer :: it_t0, it, i_tmin, i_delta_tmin
+
+  if (window_waveform == 1) then
+     w(:) = 0.d0
+     i_tmin = REC_wr(irec,1) / DELTAT
+     i_delta_tmin = REC_wr(irec,2) / DELTAT
+     w(i_tmin: i_tmin+i_delta_tmin) = 1.0d0
+     ! Smoothly taper both ends of the correlation window with a Hann window.
+     ! This ensures that the signal vanishes at the beginning and end of the window.
+     it_t0 = t0/DELTAT
+     do it=1,it_t0
+        w(i_tmin - it) = 0.5 + 0.5 * cos(PI*it*DELTAT/t0)
+        w(it + i_tmin + i_delta_tmin) = 0.5 + 0.5 * cos(PI*it*DELTAT/t0)
+     enddo
+  else
+    w(:) = 1.0d0
+  endif
+
+endsubroutine compute_window_waveform
+
+
+
 subroutine prepare_adjoint_source()
 !==============================================================================
 ! Prepare the adjoint source time functions.
@@ -407,41 +467,20 @@ subroutine prepare_adjoint_source()
 !
 !==============================================================================
 use parameters, only : sispressure_true, sispressure_prior, normsq_pressure_true_per_rec,&
-                      NSTEP, NREC, t0, DELTAT, PI, observation, adjoint_source, TINYVAL, &
-                      wr, window_waveform, REC_wr, save_adjoint_source
+                      NSTEP, NREC, observation, adjoint_source, TINYVAL, &
+                      wr, save_adjoint_source
 implicit none
-integer :: irec, it_step
+integer :: irec
 double precision, dimension(NSTEP) :: coef_damping
-integer :: it_t0, it, i_tmin, i_delta_tmin
 integer :: i,j
 
   if (observation == 0) then
-    coef_damping(:) = 1.0d0
-    do it_step=1,NSTEP
-      ! Apply an initial cosine taper to reduce high-frequency artifacts.
-      if (it_step*DELTAT < t0) then
-        coef_damping(NSTEP-it_step+1) = 0.5 - 0.5 * cos(2*PI*it_step*DELTAT/(2*t0))
-      endif
-    enddo
+    call compute_coef_damping(coef_damping)
 
     adjoint_source(:,:) = (sispressure_true(:,:) - sispressure_prior(:,:))
     do irec=1,NREC
 
-      if (window_waveform == 1) then
-         wr(:) = 0.d0
-         i_tmin = REC_wr(irec,1) / DELTAT
-         i_delta_tmin = REC_wr(irec,2) / DELTAT
-         wr(i_tmin: i_tmin+i_delta_tmin) = 1.0d0
-         ! Smoothly taper both ends of the correlation window with a Hann window.
-         ! This ensures that the signal vanishes at the beginning and end of the window.
-         it_t0 = t0/DELTAT
-         do it=1,it_t0
-            wr(i_tmin - it) = 0.5 + 0.5 * cos(PI*it*DELTAT/t0)
-            wr(it + i_tmin + i_delta_tmin) = 0.5 + 0.5 * cos(PI*it*DELTAT/t0)
-         enddo
-      else
-        wr(:) = 1.0
-      endif
+      call compute_window_waveform(irec, wr)
 
       if (normsq_pressure_true_per_rec(irec) > TINYVAL) then
         adjoint_source(:,irec) = adjoint_source(:,irec) / normsq_pressure_true_per_rec(irec)
@@ -449,7 +488,7 @@ integer :: i,j
       endif
     enddo
 
-  else
+  else ! observation == 1
 
    call get_Tr_adjoint_source()
 
@@ -484,8 +523,10 @@ subroutine compute_adjoint_source(adjoint_source_term, it_step)
 !
 !==============================================================================
  use parameters, only : ix_rec, iy_rec, NREC, NSTEP, adjoint_source, &
-                        i_rank, j_rank,NX_LOCAL,NY_LOCAL, offset_i, offset_j
+                        i_rank, j_rank,NX_LOCAL,NY_LOCAL, offset_i, offset_j, &
+                        DELTAX, DELTAY
 
+ implicit none
  double precision, dimension(-1:NX_LOCAL+2, -1:NY_LOCAL+2) :: adjoint_source_term
  integer :: it_step, irec
  integer :: i,j
@@ -497,7 +538,8 @@ subroutine compute_adjoint_source(adjoint_source_term, it_step)
        i = ix_rec(irec) - offset_i
        j = iy_rec(irec) - offset_j
 
-       adjoint_source_term(i,j) = adjoint_source(NSTEP-it_step+1,irec)
+       adjoint_source_term(i,j) = adjoint_source(NSTEP-it_step+1,irec) / (DELTAX * DELTAY)
+       ! Division by DELTAX DELTAY because of the dirac (x = x_r) for the receiver position
      endif
 
   enddo

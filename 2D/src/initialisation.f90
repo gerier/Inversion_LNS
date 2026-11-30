@@ -158,7 +158,8 @@ endif
       ! Add a prescribed wind profile
        
       if (add_windperturb_profile .and. (j_global > jmin_wind .and. j_global <= jmax_wind)) then 
-        windx_true(i,j) = windx_true(i,j) + exp(- 0.5* ((j_global-1)*DELTAY/1e3 - mean_gauss_wind)**2 / sigma2_gauss_wind ) * max_wind_factor
+        windx_true(i,j) = windx_true(i,j) + &
+              exp(- 0.5* ((j_global-1)*DELTAY/1e3 - mean_gauss_wind)**2 / sigma2_gauss_wind ) * max_wind_factor
       endif
           
     enddo

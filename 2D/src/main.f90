@@ -189,9 +189,11 @@ program main
    elseif (observation_from_file == 2) then ! Observation is delay time from cross-correlation 
       if (observation == 0) then
         print *, "ERROR: if the given observation is a delay time, it should be sensitivity kernels of arrival time."
+        stop
       endif
       if (NREC /= 1) then
         print *, "ERROR: if the observation is a delay time, only 1 receiver is possible (for now)."
+        stop
       endif
       
       REC_wr(:,1) = 0 
@@ -205,7 +207,7 @@ program main
        sispressure_true(:,:) = sispressure(:,:) 
    
        do irec=1,NREC
-        normsq_pressure_true_per_rec(irec) = DELTAT * DELTAX *DELTAY * sum(sispressure_true(:,irec)**2)
+        normsq_pressure_true_per_rec(irec) = DELTAT * sum(sispressure_true(:,irec)**2)
        enddo
    endif
 
@@ -225,7 +227,14 @@ endif
 ! Full-waveform inversion
 ! ==================================================================
   elseif (method == 3 ) then
-     
+
+     ! The inversion cost function (misfit.f90) is only the full-waveform misfit.
+     if (observation /= 0 .or. window_waveform /= 0) then
+       if (rank == 0) print *, "ERROR: inversion (method = 3) is only available for full-waveform observations ", &
+                               "without time window (observation = 0 and window_waveform = 0)."
+       stop
+     endif
+
      ! TODO add an option to load seismograms directly
    
      ! Get an observation (for now, you can only create observations)
@@ -239,7 +248,7 @@ endif
      ! Compute normalization factors from the observations.
      sispressure_true(:,:) = sispressure(:,:) 
      do irec=1,NREC
-       normsq_pressure_true_per_rec(irec) =  DELTAT * DELTAX * DELTAY * sum(sispressure_true(:,irec)**2)
+       normsq_pressure_true_per_rec(irec) =  DELTAT * sum(sispressure_true(:,irec)**2)
      enddo
 
      ! Atmospheric model is saved in a vector form for inverse problem

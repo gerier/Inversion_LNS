@@ -1,5 +1,5 @@
 FC = mpif90
-FFLAGS = -O3 -Wunused-variable -g -fbacktrace -Isrc
+FFLAGS = -O3 -Wunused-variable -g -fbacktrace -Isrc -fimplicit-none -fcheck=bounds
 mcmodel = large
 
 SRCS := src/main.f90 \

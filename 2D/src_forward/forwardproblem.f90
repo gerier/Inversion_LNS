@@ -538,8 +538,8 @@ implicit none
   enddo
 
   ! Save the pressure perturbation at the source when delay-time observations are used.
-  if (observation_from_file == 2 .and. i_rank == ISOURCE / NX_LOCAL .and. j_rank == JSOURCE / NY_LOCAL) then
-     sispressure_source(it) = pressure(ISOURCE,JSOURCE)
+  if (observation_from_file == 2 .and. i_rank == (ISOURCE-1) / NX_LOCAL .and. j_rank == (JSOURCE-1) / NY_LOCAL) then
+     sispressure_source(it) = pressure(ISOURCE-offset_i,JSOURCE-offset_j)
   endif
 
 

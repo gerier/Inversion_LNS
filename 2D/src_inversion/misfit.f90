@@ -18,7 +18,8 @@ implicit none
  double precision, dimension(NREC) :: fm_local_per_rec
  double precision :: regul_term_p0, regul_term_rho0,regul_term_windx
  double precision, dimension(1:Nflat) :: normsq_m, normsq_mm0
- 
+ double precision, dimension(NSTEP) :: coef_damping
+
  ! Initialize variables
  fm_local_per_rec(:) = 0.0d0
  factor_regul_SRdist(:) = 1.0
@@ -33,10 +34,12 @@ implicit none
  sispressure_prior(:,:) = sispressure(:,:)
  
 ! misfit of pressure waveform
+! (weighted by the same end-of-trace taper as in the adjoint source, see prepare_adjoint_source)
+ call compute_coef_damping(coef_damping)
  do irec=1,NREC
    if (i_rank == (ix_rec(irec)-1)/NX_LOCAL .and. j_rank == (iy_rec(irec)-1)/NY_LOCAL) then
    if ( normsq_pressure_true_per_rec(irec) > TINYVAL) then
-   fm_local_per_rec(irec) = sum((sispressure_prior(:,irec) - sispressure_true(:,irec))**2) &
+   fm_local_per_rec(irec) = sum(coef_damping(:) * (sispressure_prior(:,irec) - sispressure_true(:,irec))**2) &
                     / normsq_pressure_true_per_rec(irec) 
    endif
    endif
@@ -45,7 +48,7 @@ implicit none
  call MPI_BARRIER(MPI_COMM_WORLD, code)
  call MPI_ALLREDUCE(sum(fm_local_per_rec), fm, 1, MPI_DOUBLE_PRECISION, MPI_SUM,  MPI_COMM_WORLD, code)
 
- fm = DELTAT * DELTAX * DELTAY * fm / 2
+ fm = DELTAT * fm / 2
  fx_data = fm 
 
  count_f = count_f + 1
@@ -63,7 +66,7 @@ implicit none
   call MPI_ALLREDUCE( sum(normsq_mm0(2*NY_LOCAL+1:Nflat)), regul_term_windx, &
               1,MPI_DOUBLE_PRECISION,MPI_SUM,MPI_COMM_WORLD, code)
                                                                                     
-  fx_regul =  regul_weight * 0.5d0 * DELTAY * &
+  fx_regul =  regul_weight * 0.5d0 * &
          (regul_term_p0 + regul_term_rho0 + regul_term_windx)
   fm = fm + fx_regul
  
@@ -110,11 +113,12 @@ double precision :: ONE_OVER_DX2, ONE_OVER_DY2, ONE_OVER_DXDY
   if (type_regul_term == 1) then
  
     reg_grad(:) = 0.0d0
-    reg_grad(1:NY_LOCAL) = (m(1:NY_LOCAL) - m0(1:NY_LOCAL)) /m0(1:NY_LOCAL)**2
+    reg_grad(1:NY_LOCAL) = (m(1:NY_LOCAL) - m0(1:NY_LOCAL)) /m0(1:NY_LOCAL)**2 
+    ! TODO: 1st iteration when m=m0, for parametrization 36 => pb of division by 0
     reg_grad(NY_LOCAL+1:2*NY_LOCAL) = (m(NY_LOCAL+1:2*NY_LOCAL) - m0(NY_LOCAL+1:2*NY_LOCAL)) / m0(NY_LOCAL+1:2*NY_LOCAL)**2
     reg_grad(2*NY_LOCAL+1:3*NY_LOCAL) = (m(2*NY_LOCAL+1:3*NY_LOCAL) - m0(2*NY_LOCAL+1:3*NY_LOCAL)) 
 
-    flat_grad = flat_grad + DELTAY * regul_weight * reg_grad * factor_regul_SRdist
+    flat_grad = flat_grad + regul_weight * reg_grad * factor_regul_SRdist
    
   else 
     if (type_regul_term /= 0) then 

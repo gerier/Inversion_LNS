@@ -302,7 +302,7 @@ use MPI
 use parameters, only : NSTEP, DELTAT, ONE_OVER_DELTAT, sispressure_prior, sispressure_true, NREC, &
                        adjoint_source, wr, timeshift,t0, PI, REC_wr, NY_LOCAL, NX_LOCAL, j_rank, i_rank, &
                        iy_rec,ix_rec, observation_from_file, sispressure_source, isource, jsource, &
-                       ierr, MPI_COMM_WORLD
+                       ierr, MPI_COMM_WORLD, NPROC_X
 implicit none
 
 double precision, dimension(NREC) :: Nr
@@ -317,9 +317,9 @@ dtsispressure(2:NSTEP-1,:) = (sispressure_prior(3:NSTEP,:) - sispressure_prior(1
 dtsispressure_opposite(2:NSTEP-1,:) = -(sispressure_prior(3:NSTEP,:) - sispressure_prior(1:NSTEP-2,:)) * 0.5 * ONE_OVER_DELTAT
 
 
-rank_source = (isource-1)/NX_LOCAL + ((jsource-1)/NY_LOCAL)*NY_LOCAL
+rank_source = (isource-1)/NX_LOCAL + ((jsource-1)/NY_LOCAL)*NPROC_X
 call MPI_Barrier(MPI_COMM_WORLD, ierr)
-call MPI_Bcast(sispressure_source, NSTEP, MPI_DOUBLE_PRECISION, 0, MPI_COMM_WORLD, ierr)
+call MPI_Bcast(sispressure_source, NSTEP, MPI_DOUBLE_PRECISION, rank_source, MPI_COMM_WORLD, ierr)
 call MPI_Barrier(MPI_COMM_WORLD, ierr)
 
 
